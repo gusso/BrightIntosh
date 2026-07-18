@@ -481,6 +481,9 @@
         }
       }
     },
+    "%lld%%" : {
+
+    },
     "About us" : {
       "localizations" : {
         "de" : {
@@ -3004,6 +3007,9 @@
     "Expand SDR colours to the display's native gamut" : {
 
     },
+    "Extends sRGB colours toward the display's P3 primaries while preserving neutral colours and the calibrated brightness curve. It affects colour-managed SDR content while increased brightness is active." : {
+
+    },
     "Fine grained brightness control" : {
       "comment" : "A setting that shows a brightness slider for more precise BrightIntosh boost control.",
       "localizations" : {
@@ -3120,6 +3126,9 @@
           }
         }
       }
+    },
+    "Gamut expansion" : {
+
     },
     "General" : {
       "localizations" : {
@@ -3893,9 +3902,6 @@
           }
         }
       }
-    },
-    "Maps the full sRGB range onto the display's P3 primaries while preserving neutral colours and the calibrated brightness curve. It affects colour-managed SDR content while increased brightness is active." : {
-
     },
     "Never" : {
       "comment" : "A label for a picker option that disables battery automation entirely.",

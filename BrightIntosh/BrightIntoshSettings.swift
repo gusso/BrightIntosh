@@ -90,6 +90,27 @@ class BrightIntoshSettings {
             callListeners(setting: "fineGrainedBrightnessControl")
         }
     }
+
+    public var expandSDRColorGamut: Bool = BrightIntoshSettings.getUserDefault(key: "expandSDRColorGamut", defaultValue: false) {
+        didSet {
+            BrightIntoshSettings.defaults.setValue(expandSDRColorGamut, forKey: "expandSDRColorGamut")
+            callListeners(setting: "expandSDRColorGamut")
+        }
+    }
+
+    public var sdrColorGamutStrength: Float = BrightIntoshSettings.getUserDefault(key: "sdrColorGamutStrength", defaultValue: 0.7) {
+        didSet {
+            let clampedStrength = min(max(sdrColorGamutStrength, 0), 1)
+            if sdrColorGamutStrength != clampedStrength {
+                sdrColorGamutStrength = clampedStrength
+            }
+            guard abs(oldValue - clampedStrength) > 0.001 else {
+                return
+            }
+            BrightIntoshSettings.defaults.setValue(clampedStrength, forKey: "sdrColorGamutStrength")
+            callListeners(setting: "sdrColorGamutStrength")
+        }
+    }
     
     public var brightness: Float = BrightIntoshSettings.getUserDefault(key: "brightness", defaultValue: 1.0) {
         didSet {
@@ -207,6 +228,8 @@ class BrightIntoshSettings {
         useAlternateBrightnessBackend = BrightIntoshSettings.getUserDefault(key: "useAlternateBrightnessBackend", defaultValue: false)
         waitForHDRBeforeIncreasingBrightness = BrightIntoshSettings.getUserDefault(key: "waitForHDRBeforeIncreasingBrightness", defaultValue: false)
         fineGrainedBrightnessControl = BrightIntoshSettings.getUserDefault(key: "fineGrainedBrightnessControl", defaultValue: false)
+        expandSDRColorGamut = BrightIntoshSettings.getUserDefault(key: "expandSDRColorGamut", defaultValue: false)
+        sdrColorGamutStrength = BrightIntoshSettings.getUserDefault(key: "sdrColorGamutStrength", defaultValue: 0.7)
         brightness = BrightIntoshSettings.getUserDefault(key: "brightness", defaultValue: 1.0)
         hideMenuBarItem = BrightIntoshSettings.getUserDefault(key: "hideMenuBarItem", defaultValue: false)
         batteryAutomation = BrightIntoshSettings.getUserDefault(key: "batteryAutomation", defaultValue: false)

@@ -297,6 +297,8 @@ struct BasicSettings: View {
     @State private var disableWhenLidClosed = BrightIntoshSettings.shared.disableWhenLidClosed
     @State private var showIncompatibleAppsNotice = BrightIntoshSettings.shared.showIncompatibleAppsNotice
     @State private var fineGrainedBrightnessControl = BrightIntoshSettings.shared.fineGrainedBrightnessControl
+    @State private var expandSDRColorGamut = BrightIntoshSettings.shared.expandSDRColorGamut
+    @State private var sdrColorGamutStrength = BrightIntoshSettings.shared.sdrColorGamutStrength
     @State private var batteryLevelThreshold = BrightIntoshSettings.shared.batteryAutomationThreshold
     @State private var timerAutomationTimeout = BrightIntoshSettings.shared.timerAutomationTimeout
 
@@ -341,6 +343,37 @@ struct BasicSettings: View {
                             systemImage: "exclamationmark.triangle.fill"
                         ).foregroundColor(Color.yellow)
                     }
+                }
+                Section(header: Text("Colour").bold()) {
+                    Toggle(
+                        "Expand SDR colours to the display's native gamut",
+                        isOn: $expandSDRColorGamut
+                    )
+                    .onChange(of: expandSDRColorGamut) { _, new in
+                        BrightIntoshSettings.shared.expandSDRColorGamut = new
+                    }
+                    if expandSDRColorGamut {
+                        HStack {
+                            Slider(
+                                value: $sdrColorGamutStrength,
+                                in: 0...1,
+                                onEditingChanged: { editing in
+                                    if !editing {
+                                        BrightIntoshSettings.shared.sdrColorGamutStrength =
+                                            sdrColorGamutStrength
+                                    }
+                                }
+                            ) {
+                                Text("Gamut expansion")
+                            }
+                            Text("\(Int(round(sdrColorGamutStrength * 100)))%")
+                                .monospacedDigit()
+                                .frame(width: 42, alignment: .trailing)
+                        }
+                    }
+                    Text("Extends sRGB colours toward the display's P3 primaries while preserving neutral colours and the calibrated brightness curve. It affects colour-managed SDR content while increased brightness is active.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 Section(header: Text("Timer").bold()) {
                     Picker(selection: $viewModel.timerAutomationTimeout, label: Text("Disable after")) {

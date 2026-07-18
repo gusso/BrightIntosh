@@ -15,6 +15,7 @@ extension NSScreen {
 @MainActor
 protocol BrightnessManaging: AnyObject {
     func appendSupportDiagnostics(to report: inout String)
+    func shutdown()
 }
 
 @MainActor
@@ -50,6 +51,7 @@ final class BrightnessManager: BrightnessManaging {
     }
 
     private var brightnessTechnique: BrightnessTechnique
+    private let displayGamutManager = DisplayGamutManager()
     private let displayStabilizationDelay: Duration = .seconds(5)
 
     private var displays = DisplaySnapshot.current()
@@ -91,6 +93,7 @@ final class BrightnessManager: BrightnessManaging {
     }
 
     init() {
+        DisplayGamutManager.restoreInterruptedSessionIfNeeded()
         brightnessTechnique = Self.makeBrightnessTechnique()
         BrightnessDiagnosticHistory.record(
             "Manager initialized; backend \(Self.backendName), displays \(Self.displaySummary(DisplaySnapshot.current()))"
@@ -119,6 +122,12 @@ final class BrightnessManager: BrightnessManaging {
         Task { @MainActor in
             brightnessTechnique.disable()
         }
+    }
+
+    func shutdown() {
+        cancelScheduledActivation()
+        brightnessTechnique.disable()
+        displayGamutManager.disable()
     }
 
     private var activationRequested: Bool {
@@ -203,6 +212,14 @@ final class BrightnessManager: BrightnessManaging {
 
         BrightIntoshSettings.shared.addListener(setting: "brightness") {
             self.adjustBrightness()
+        }
+
+        BrightIntoshSettings.shared.addListener(setting: "expandSDRColorGamut") {
+            self.updateDisplayGamut()
+        }
+
+        BrightIntoshSettings.shared.addListener(setting: "sdrColorGamutStrength") {
+            self.updateDisplayGamut()
         }
     }
 
@@ -310,6 +327,12 @@ final class BrightnessManager: BrightnessManaging {
         BrightnessDiagnosticHistory.record(
             "Activating \(Self.backendName) technique: \(reason); targets \(displays.targetDisplayIds.sorted())"
         )
+        if BrightIntoshSettings.shared.expandSDRColorGamut {
+            displayGamutManager.enable(
+                screens: displays.targetScreens,
+                strength: BrightIntoshSettings.shared.sdrColorGamutStrength
+            )
+        }
         brightnessTechnique.enable(screens: displays.targetScreens)
     }
 
@@ -320,6 +343,7 @@ final class BrightnessManager: BrightnessManaging {
             BrightnessDiagnosticHistory.record("Disabling brightness: \(reason)")
             brightnessTechnique.disable()
         }
+        displayGamutManager.disable()
     }
 
     private func suspend(reason: String) {
@@ -329,6 +353,7 @@ final class BrightnessManager: BrightnessManaging {
             BrightnessDiagnosticHistory.record("Suspending brightness: \(reason)")
             brightnessTechnique.disable()
         }
+        displayGamutManager.disable()
     }
 
     private func suspendAndScheduleActivation(reason: String) {
@@ -337,6 +362,7 @@ final class BrightnessManager: BrightnessManaging {
             BrightnessDiagnosticHistory.record("Suspending before display stabilization: \(reason)")
             brightnessTechnique.disable()
         }
+        displayGamutManager.disable()
         scheduleActivationAfterDisplayStabilizes(reason: reason)
     }
 
@@ -419,6 +445,26 @@ final class BrightnessManager: BrightnessManaging {
         brightnessTechnique.updateBrightness(reason: .brightnessSettingChanged)
     }
 
+    private func updateDisplayGamut() {
+        guard activationRequested else {
+            displayGamutManager.disable()
+            return
+        }
+
+        if BrightIntoshSettings.shared.expandSDRColorGamut {
+            displayGamutManager.enable(
+                screens: displays.targetScreens,
+                strength: BrightIntoshSettings.shared.sdrColorGamutStrength
+            )
+        } else {
+            displayGamutManager.disable()
+        }
+
+        // Switching a display profile can make ColorSync rebuild the transfer table.
+        // Capture that new baseline before applying the brightness factor again.
+        restartBrightnessTechnique(reason: "color gamut preference changed")
+    }
+
     private static func makeBrightnessTechnique() -> BrightnessTechnique {
         BrightIntoshSettings.shared.useAlternateBrightnessBackend
             ? MultiplyingOverlayTechnique()
@@ -486,6 +532,8 @@ final class BrightnessManager: BrightnessManaging {
         report += " - Active technique: \(String(describing: type(of: brightnessTechnique)))\n"
         report += " - Active displays: \(displays.screenFrames.keys.sorted())\n"
         report += " - Target displays: \(displays.targetDisplayIds.sorted())\n"
+        report += " - Native gamut expansion: \(displayGamutManager.isEnabled)\n"
+        report += " - Gamut expansion strength: \(Int(round(BrightIntoshSettings.shared.sdrColorGamutStrength * 100)))%\n"
         report += " - Display event timing: \(SupportReportContext.displayEventTiming())\n"
         BrightnessDiagnosticHistory.append(to: &report)
         if let gammaTechnique = brightnessTechnique as? GammaTechnique {

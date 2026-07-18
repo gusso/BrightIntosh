@@ -179,6 +179,10 @@ extension BrightIntoshAppDelegate: NSApplicationDelegate {
         }
         return false
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        brightnessManager?.shutdown()
+    }
     
     @objc func openSettings() {
         self.showSettingsWindow()

@@ -589,7 +589,7 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
 #endif
     
     @objc func exitBrightIntosh() {
-        exit(0)
+        NSApp.terminate(nil)
     }
     
     @objc func openSettings() {

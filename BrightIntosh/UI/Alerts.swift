@@ -13,6 +13,199 @@ private enum DiagnosticsSendError: Error {
     case rejected(Int)
 }
 
+@MainActor
+private final class ForegroundAlertPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+@MainActor
+private final class ForegroundAlertSession: NSObject, NSWindowDelegate {
+    private let panel: ForegroundAlertPanel
+    private var continuation: CheckedContinuation<NSApplication.ModalResponse, Never>?
+    private var didFinish = false
+
+    init(
+        style: NSAlert.Style,
+        title: String,
+        message: String?,
+        buttonTitles: [String]
+    ) {
+        panel = ForegroundAlertPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 430, height: 200),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        super.init()
+        configurePanel(
+            style: style,
+            title: title,
+            message: message,
+            buttonTitles: buttonTitles
+        )
+    }
+
+    func response() async -> NSApplication.ModalResponse {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+
+            panel.delegate = self
+            panel.level = .modalPanel
+            panel.center()
+            NSApp.activate(ignoringOtherApps: true)
+            panel.orderFrontRegardless()
+            panel.makeKey()
+        }
+    }
+
+    private func configurePanel(
+        style: NSAlert.Style,
+        title: String,
+        message: String?,
+        buttonTitles: [String]
+    ) {
+        panel.title = ""
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = false
+        panel.titlebarSeparatorStyle = .none
+        panel.isFloatingPanel = true
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = true
+        panel.backgroundColor = .windowBackgroundColor
+        panel.hasShadow = true
+
+        let contentView = NSView()
+        panel.contentView = contentView
+
+        let informational = style == .informational
+        let iconImage = NSImage(
+            systemSymbolName: informational
+                ? "checkmark.circle.fill"
+                : "exclamationmark.triangle.fill",
+            accessibilityDescription: nil
+        )
+        let icon = NSImageView(image: iconImage ?? NSImage())
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(
+            pointSize: 27,
+            weight: .medium
+        )
+        icon.contentTintColor = informational ? .systemGreen : .systemOrange
+
+        let titleLabel = NSTextField(wrappingLabelWithString: title)
+        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.textColor = .labelColor
+
+        let textStack = NSStackView()
+        textStack.orientation = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 6
+        textStack.addArrangedSubview(titleLabel)
+
+        if let message, !message.isEmpty {
+            let messageLabel = NSTextField(wrappingLabelWithString: message)
+            messageLabel.font = .systemFont(ofSize: 12.5)
+            messageLabel.textColor = .secondaryLabelColor
+            textStack.addArrangedSubview(messageLabel)
+        }
+
+        let messageRow = NSStackView(views: [icon, textStack])
+        messageRow.orientation = .horizontal
+        messageRow.alignment = .top
+        messageRow.spacing = 14
+
+        let buttonRow = NSStackView()
+        buttonRow.orientation = .horizontal
+        buttonRow.alignment = .centerY
+        buttonRow.spacing = 8
+
+        for index in buttonTitles.indices.reversed() {
+            let localizedTitle = buttonTitles[index]
+            let button = NSButton(
+                title: localizedTitle.isEmpty ? String(localized: "OK") : localizedTitle,
+                target: self,
+                action: #selector(buttonPressed(_:))
+            )
+            button.tag = index
+            button.bezelStyle = .rounded
+            button.controlSize = .large
+            if index == 0 {
+                button.keyEquivalent = "\r"
+            } else if index == 1 {
+                button.keyEquivalent = "\u{1b}"
+            }
+            buttonRow.addArrangedSubview(button)
+        }
+
+        let rootStack = NSStackView(views: [messageRow, buttonRow])
+        rootStack.translatesAutoresizingMaskIntoConstraints = false
+        rootStack.orientation = .vertical
+        rootStack.alignment = .trailing
+        rootStack.spacing = 18
+        contentView.addSubview(rootStack)
+
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 36),
+            icon.heightAnchor.constraint(equalToConstant: 36),
+            textStack.widthAnchor.constraint(equalToConstant: 336),
+            rootStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 22),
+            rootStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -22),
+            rootStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 18),
+            rootStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -18),
+        ])
+
+        contentView.layoutSubtreeIfNeeded()
+        let contentHeight = max(154, rootStack.fittingSize.height + 36)
+        panel.setContentSize(NSSize(width: 430, height: contentHeight))
+    }
+
+    @objc private func buttonPressed(_ sender: NSButton) {
+        let response = NSApplication.ModalResponse(
+            rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + sender.tag
+        )
+        finish(response: response)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        finish(response: .abort, closePanel: false)
+    }
+
+    private func finish(
+        response: NSApplication.ModalResponse,
+        closePanel: Bool = true
+    ) {
+        guard !didFinish else { return }
+        didFinish = true
+        panel.delegate = nil
+        panel.orderOut(nil)
+        if closePanel {
+            panel.close()
+        }
+        let continuation = continuation
+        self.continuation = nil
+        continuation?.resume(returning: response)
+    }
+}
+
+@MainActor
+private func presentForegroundAlert(
+    style: NSAlert.Style,
+    title: String,
+    message: String? = nil,
+    buttonTitles: [String]
+) async -> NSApplication.ModalResponse {
+    await ForegroundAlertSession(
+        style: style,
+        title: title,
+        message: message,
+        buttonTitles: buttonTitles
+    ).response()
+}
+
 @MainActor func createBatteryAutomationContradictionAlert() -> NSAlert {
     let alert = NSAlert()
     alert.messageText = String(
@@ -28,24 +221,23 @@ private enum DiagnosticsSendError: Error {
 func presentBrightnessFailurePrompt(reason: String) async {
     SupportReportContext.lastBrightnessFailureReason = reason
     
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = String(localized: "Sorry, BrightIntosh could not reliably increase brightness on this Mac")
-    alert.informativeText = String(localized: "Please share anonymous diagnostics so we can look into this brightness issue. The report only includes BrightIntosh data and your running processes, and we'll only use it to investigate this problem.")
-    alert.addButton(withTitle: String(localized: "Send Anonymous Diagnostics"))
-    alert.addButton(withTitle: String(localized: "Not Now"))
-    
-    NSApp.activate(ignoringOtherApps: true)
-    let response = alert.runModal()
+    let response = await presentForegroundAlert(
+        style: .warning,
+        title: String(localized: "Sorry, BrightIntosh could not reliably increase brightness on this Mac"),
+        message: String(localized: "Please share anonymous diagnostics so we can look into this brightness issue. The report only includes BrightIntosh data and your running processes, and we'll only use it to investigate this problem."),
+        buttonTitles: [
+            String(localized: "Send Anonymous Diagnostics"),
+            String(localized: "Not Now"),
+        ]
+    )
 
     guard response == .alertFirstButtonReturn else { return }
     let report = await generateReport(includeRunningApplications: true)
     do {
         try await sendDiagnosticsReport(report)
-        showDiagnosticsSentAlert()
     } catch {
         copyDiagnosticsToClipboard(report)
-        showDiagnosticsSendFailedAlert()
+        await showDiagnosticsSendFailedAlert()
     }
 }
 
@@ -82,20 +274,11 @@ private func copyDiagnosticsToClipboard(_ report: String) {
 }
 
 @MainActor
-private func showDiagnosticsSentAlert() {
-    let alert = NSAlert()
-    alert.alertStyle = .informational
-    alert.messageText = String(localized: "Diagnostics sent")
-    alert.addButton(withTitle: String(localized: "OK"))
-    alert.runModal()
-}
-
-@MainActor
-private func showDiagnosticsSendFailedAlert() {
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = String(localized: "Diagnostics could not be sent")
-    alert.informativeText = String(localized: "The report was copied to your clipboard instead. Please include it in your support message so the brightness issue can be investigated.")
-    alert.addButton(withTitle: String(localized: "OK"))
-    alert.runModal()
+private func showDiagnosticsSendFailedAlert() async {
+    _ = await presentForegroundAlert(
+        style: .warning,
+        title: String(localized: "Diagnostics could not be sent"),
+        message: String(localized: "The report was copied to your clipboard instead. Please include it in your support message so the brightness issue can be investigated."),
+        buttonTitles: [String(localized: "OK")]
+    )
 }
